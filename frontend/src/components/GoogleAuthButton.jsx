@@ -12,6 +12,7 @@ const GoogleAuthButton = ({ mode = 'login' }) => {
     const handleGoogleSuccess = async (credentialResponse) => {
         setIsLoading(true);
         try {
+            console.log('Fetching:', `${API_URL}/api/auth/google-login`);
             // Send Google credential to backend
             const response = await fetch(`${API_URL}/api/auth/google-login`, {
                 method: 'POST',
@@ -34,7 +35,9 @@ const GoogleAuthButton = ({ mode = 'login' }) => {
                 navigate('/');
             } else {
                 // Show the actual error message from backend
-                const errorMessage = data.detail || 'Google authentication failed';
+                const errorMessage = typeof data.detail === 'object'
+                    ? JSON.stringify(data.detail)
+                    : (data.detail || 'Google authentication failed');
                 console.error('Google auth backend error:', data);
                 alert(`Authentication Error: ${errorMessage}`);
             }

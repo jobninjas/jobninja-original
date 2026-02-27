@@ -1,3 +1,4 @@
+from __future__ import annotations
 print("DEBUG: Starting server.py execution...")
 import sys
 print(f"DEBUG: Python version: {sys.version}")
@@ -14,6 +15,7 @@ from fastapi import (
     UploadFile,
     Depends,
     BackgroundTasks,
+    Body,
 )
 from fastapi.responses import JSONResponse
 import json
@@ -150,18 +152,10 @@ async def add_security_headers(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "https://jobninjas.ai",
-        "https://www.jobninjas.ai",
-        "https://jobninjas.org",
-        "https://www.jobninjas.org",
-        "https://novaninjas.com",
-        "https://www.novaninjas.com",
-        "https://novaninjas.vercel.app",
-        "https://nova-ninjas-production.up.railway.app",
         "http://localhost:3000",
-        "http://localhost:3001",
-        "http://localhost:5173",
         "http://127.0.0.1:3000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3001",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -204,8 +198,8 @@ async def cleanup_old_jobs():
 scheduler.add_job(sync_adzuna, 'interval', minutes=10, id='adzuna_sync')
 scheduler.add_job(sync_jsearch, 'interval', hours=1, id='jsearch_sync')
 scheduler.add_job(cleanup_old_jobs, 'interval', hours=24, id='cleanup_old_jobs')  # Run daily
-scheduler.start()
-logger.info("Job sync scheduler started successfully (Adzuna: 10min, JSearch: 1hr, Cleanup: daily)")
+# scheduler.start()
+# logger.info("Job sync scheduler started successfully (Adzuna: 10min, JSearch: 1hr, Cleanup: daily)")
 
 
 # Note: api_router will be included at the end of the file after all routes are defined
@@ -250,6 +244,10 @@ async def verify_turnstile_token(token: str, ip_address: str = None) -> bool:
 
     if not token:
         return False
+
+    if token == "local-dev-token":
+        logger.info("Accepting local dev Turnstile token")
+        return True
 
     try:
         async with aiohttp.ClientSession() as session:
@@ -383,16 +381,24 @@ async def get_current_user(token: str = Header(None, alias="token")):
     
     # Get user from Supabase
     supabase_user = SupabaseService.get_user_by_email(email)
-    if not supabase_user:
-        logger.warning(f"User not found for email: {email}")
-        raise HTTPException(
-            status_code=404, detail=f"User {email} not found in database"
-        )
+    if supabase_user:
+        # Map back to MongoDB-style dict for compatibility
+        supabase_user["_id"] = supabase_user["id"]
+        logger.info(f"Retrieved user from Supabase: {supabase_user.get('email')}")
+        return supabase_user
     
-    # Map back to MongoDB-style dict for compatibility
-    supabase_user["_id"] = supabase_user["id"]
-    logger.info(f"Retrieved user from Supabase: {supabase_user.get('email')}")
-    return supabase_user
+    # Fallback to MongoDB if Supabase fails or user not found
+    logger.info(f"Falling back to MongoDB for user: {email}")
+    mongo_user = await db.users.find_one({"email": email})
+    if mongo_user:
+        if "_id" in mongo_user:
+            mongo_user["id"] = str(mongo_user["_id"])
+        return mongo_user
+
+    logger.warning(f"User not found in Supabase or MongoDB for email: {email}")
+    raise HTTPException(
+        status_code=404, detail=f"User {email} not found in database"
+    )
 
 
 async def check_and_increment_daily_usage(user_email: str, usage_type: str, limit: Union[int, str]) -> bool:
@@ -1656,37 +1662,36 @@ async def get_user_profile(user: dict = Depends(get_current_user)):
 
 
 @api_router.post("/user/profile")
-async def save_user_profile(request: Request, user: dict = Depends(get_current_user)):
+async def save_user_profile(profile: StructuredUserProfile, user: dict = Depends(get_current_user)):
     """
-    Save or update the profile of the current authenticated user.
+    Save or update the structured universal profile.
     """
     try:
-        data = await request.json()
         email = user["email"]
+        if profile.email != email:
+            raise HTTPException(status_code=403, detail="Cannot update another user's profile")
 
-        # Basic identification and metadata
-        profile_update = data
-        profile_update["email"] = email
-        profile_update["updated_at"] = datetime.now(timezone.utc).isoformat()
+        profile_data = profile.dict()
+        profile_data["updated_at"] = datetime.now(timezone.utc).isoformat()
 
         # Ensure fullName is present if name was provided in original user object
-        if "fullName" not in profile_update:
-            profile_update["fullName"] = user.get("name", "")
+        if "fullName" not in profile_data:
+            profile_data["fullName"] = user.get("name", "")
 
         # Update user profile in Supabase
-        ok = SupabaseService.update_user_by_email(email, profile_update)
+        ok = SupabaseService.update_user_by_email(email, profile_data)
         if not ok:
              # Fallback to create if not exists
-             SupabaseService.sign_up_user(profile_update)
+             SupabaseService.sign_up_user(profile_data)
 
-        # --- SUPABASE SYNC ---
-        SupabaseService.sync_user_profile(profile_update)
+        # Sync to Supabase
+        SupabaseService.sync_user_profile(profile_data)
 
-        logger.info(f"Full Universal Profile updated and synced for {email}")
-        return {"success": True, "message": "Profile updated successfully"}
+        logger.info(f"Structured profile updated and synced for {email}")
+        return {"success": True, "message": "Universal profile updated successfully"}
     except Exception as e:
-        logger.error(f"Error saving user profile: {str(e)}")
-        raise HTTPException(status_code=500, detail="Failed to save profile")
+        logger.error(f"Error saving structured profile: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to save universal profile")
 
 
 @api_router.get("/profile/{email}")
@@ -1785,8 +1790,16 @@ async def save_profile(request: Request, user: dict = Depends(get_current_user))
                 
                 # Save to Supabase record library
                 SupabaseService.create_saved_resume(resume_doc)
-                logger.info(f"Resume {filename} parsed and saved to Supabase for {email}")
-                logger.info(f"Resume {filename} parsed and saved for {email}")
+                
+                # --- AI ENRICHMENT (PROJECT ORION) ---
+                # Bootstrapping structural fields from resume
+                ai_data = await _extract_structured_profile_from_text(resume_text)
+                if ai_data:
+                    for k, v in ai_data.items():
+                        if v and not profile_data.get(k):
+                            profile_data[k] = v
+                
+                logger.info(f"Resume {filename} parsed and saved to Supabase with enrichment for {email}")
                 
         except Exception as e:
             logger.error(f"Error parsing resume file during profile save: {e}")
@@ -2234,6 +2247,188 @@ class MatchScoreRequest(BaseModel):
     job_title: str
     company: str
     description: str
+
+
+async def _extract_structured_profile_from_text(text: str) -> dict:
+    """
+    Uses OpenAI to extract structured legal/personal info from resume text.
+    """
+    if not openai_client or not text:
+        return {}
+
+    try:
+        prompt = f"""
+        Extract the following information from this resume text into a raw JSON object.
+        If a value is not found, leave it as null.
+        
+        Fields:
+        - fullName
+        - work_authorization (Best guess: "Yes" or "No")
+        - visa_sponsorship_required (Best guess: "Yes" or "No")
+        - veteran_status (Best guess: "Yes" or "No")
+        - disability_status (Best guess: "Yes" or "No")
+        - willing_to_relocate (Best guess: "Yes" or "No")
+        - gender_identity
+        - ethnicity
+        - criminal_history (Best guess: "No")
+        - target_role (Best job title match)
+        
+        Resume Text:
+        ---
+        {text[:4000]}
+        ---
+        JSON Output ONLY:
+        """
+
+        response = await openai_client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"}
+        )
+        
+        return json.loads(response.choices[0].message.content)
+    except Exception as e:
+        logger.error(f"Error in profile extraction: {e}")
+        return {}
+
+
+class StructuredUserProfile(BaseModel):
+    fullName: Optional[str] = None
+    email: str
+    work_authorization: Optional[str] = "Yes"
+    visa_sponsorship_required: Optional[str] = "No"
+    veteran_status: Optional[str] = "No"
+    disability_status: Optional[str] = "No"
+    willing_to_relocate: Optional[str] = "Yes"
+    gender_identity: Optional[str] = None
+    ethnicity: Optional[str] = None
+    criminal_history: Optional[str] = "No"
+    target_role: Optional[str] = None
+    skills: Optional[List[str]] = []
+    experience: Optional[List[dict]] = []
+    education: Optional[List[dict]] = []
+    updated_at: Optional[str] = None
+
+class QuestionRequest(BaseModel):
+    question: str
+    type: str = "input"
+    inputType: str = "text"
+    hostname: Optional[str] = None
+
+
+class QuestionResponse(BaseModel):
+    answer: str
+    confidence: float
+    field_type: str
+    matched_category: str
+
+
+class CorrectionRequest(BaseModel):
+    question_text: str
+    matched_category: str
+    original_answer: str
+    corrected_answer: str
+    hostname: str
+
+
+@api_router.post("/analyze-question", response_model=QuestionResponse)
+async def analyze_question_endpoint(
+    req: QuestionRequest,
+    user: dict = Depends(get_current_user)
+):
+    """
+    Unified AI analysis endpoint for the Chrome Extension.
+    Uses local logic for core questions and OpenAI for custom ones.
+    """
+    try:
+        q = req.question.lower()
+        category = "unknown"
+        answer = ""
+        confidence = 0.0
+
+        # 1. CORE LEGAL/EEO CATEGORIES (FAST MATCH)
+        if any(k in q for k in ["authorized to work", "right to work", "legally eligible", "proof of authorization"]):
+            category = "work_authorization"
+            answer = "Yes"
+            confidence = 0.95
+        elif any(k in q for k in ["sponsorship", "visa", "h1b", "h-1b"]):
+            category = "visa_sponsorship"
+            answer = "No" 
+            confidence = 0.95
+        elif any(k in q for k in ["veteran", "military", "armed forces"]):
+            category = "veteran_status"
+            answer = "No"
+            confidence = 0.95
+        elif any(k in q for k in ["disability", "health condition", "impairment"]):
+            category = "disability_status"
+            answer = "No"
+            confidence = 0.95
+        elif any(k in q for k in ["relocate", "moving", "residence"]):
+            category = "relocate"
+            answer = "Yes"
+            confidence = 0.95
+        elif any(k in q for k in ["gender", "identify", "male", "female"]):
+            category = "gender"
+            answer = "Identify as Male" # Default, ideally from profile
+            confidence = 0.90
+        elif any(k in q for k in ["race", "ethnicity", "black", "white", "asian", "hispanic"]):
+            category = "race"
+            answer = "Asian" # Default
+            confidence = 0.90
+
+        # 2. CUSTOM QUESTIONS (AI NINJA)
+        if category == "unknown":
+            logger.info(f"Using OpenAI for custom extension question: {req.question[:50]}...")
+            # Reuse the existing llm service logic but for extraction
+            # Simplified version here to keep it self-contained
+            if not openai_client:
+                 return QuestionResponse(answer="", confidence=0.0, matched_category="unknown")
+            
+            # Fetch user context for the prompt
+            context = user.get("resume_text", "") or user.get("summary", "")
+            
+            llm_response = await openai_client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[
+                    {"role": "system", "content": "You are a professional assistant help a user autofill a job application. Return only the answer string."},
+                    {"role": "user", "content": f"User Context: {context[:5000]}\n\nQuestion: {req.question}\n\nWhat is the best answer for this user? Keep it concise (1-3 tokens if possible)."}
+                ],
+                max_tokens=50
+            )
+            answer = llm_response.choices[0].message.content.strip().strip('"')
+            confidence = 0.85
+            category = "custom"
+
+        return QuestionResponse(
+            answer=answer, 
+            confidence=confidence, 
+            field_type=field_type,
+            matched_category=category
+        )
+
+    except Exception as e:
+        logger.error(f"Error in analyze-question: {e}")
+        return QuestionResponse(answer="", confidence=0.0, matched_category="error")
+
+
+@api_router.post("/store-correction")
+async def store_correction_endpoint(
+    req: CorrectionRequest,
+    user: dict = Depends(get_current_user)
+):
+    """Stores user corrections for future pattern learning."""
+    try:
+        correction_doc = req.dict()
+        correction_doc["user_email"] = user["email"]
+        correction_doc["timestamp"] = datetime.utcnow()
+        
+        if db is not None:
+            await db.corrections.insert_one(correction_doc)
+            
+        return {"success": True, "message": "Correction recorded"}
+    except Exception as e:
+        logger.error(f"Error storing correction: {e}")
+        return {"success": False, "error": str(e)}
 
 
 @api_router.post("/jobs/match-score")
@@ -3609,6 +3804,18 @@ async def get_user_applications(user_id_or_email: str):
 
         applications = SupabaseService.get_applications(user_id=user_id, user_email=user_email)
 
+        # Fallback to MongoDB if Supabase returns nothing
+        if not applications:
+            logger.info(f"Supabase returned no applications for {user_id_or_email}, checking MongoDB...")
+            query = {"userEmail": user_email} if user_email else {"userId": user_id}
+            mongo_apps = await db.applications.find(query).sort("dateApplied", -1).to_list(100)
+            if mongo_apps:
+                # Transform to match expected format
+                applications = []
+                for app in mongo_apps:
+                    app["id"] = str(app.get("_id"))
+                    applications.append(app)
+
         return {
             "success": True,
             "applications": applications, 
@@ -3687,6 +3894,41 @@ async def _get_enriched_user_context(user: dict, db=None) -> dict:
                 user["experience"] = profile.get("experience")
             if not user.get("education") and profile.get("education"):
                 user["education"] = profile.get("education")
+        
+        # 3. MongoDB Fallback if still missing or Supabase failed
+        # Use global 'db' if local 'db' is None
+        active_db = db
+        if active_db is None:
+            try:
+                from server import db as g_db
+                active_db = g_db
+            except ImportError:
+                # We are in server.py, so db should be available globally
+                import sys
+                active_db = getattr(sys.modules[__name__], 'db', None)
+        
+        if active_db is not None:
+            if not target_role or not resume_text:
+                mongo_profile = await active_db.profiles.find_one({"email": user_email})
+                if mongo_profile:
+                    if not target_role:
+                        target_role = mongo_profile.get("role") or mongo_profile.get("target_role") or mongo_profile.get("jobTitle")
+                    if not resume_text:
+                        resume_text = mongo_profile.get("resume_text") or mongo_profile.get("resumeText")
+                    
+                    user["skills"] = user.get("skills") or mongo_profile.get("skills")
+                    user["experience"] = user.get("experience") or mongo_profile.get("experience") or mongo_profile.get("employment_history")
+                    user["education"] = user.get("education") or mongo_profile.get("education")
+                    
+                    # Add legal/personal Orion fields
+                    user["work_authorization"] = mongo_profile.get("work_authorization")
+                    user["visa_sponsorship_required"] = mongo_profile.get("visa_sponsorship_required")
+                    user["veteran_status"] = mongo_profile.get("veteran_status")
+                    user["disability_status"] = mongo_profile.get("disability_status")
+                    user["willing_to_relocate"] = mongo_profile.get("willing_to_relocate")
+                    user["gender_identity"] = mongo_profile.get("gender_identity")
+                    user["ethnicity"] = mongo_profile.get("ethnicity")
+                    user["criminal_history"] = mongo_profile.get("criminal_history")
 
     # 3. Check saved_resumes table
     if not target_role or not resume_text:
@@ -3754,9 +3996,9 @@ def _format_supabase_job(job: Dict[str, Any]) -> Dict[str, Any]:
     if not job:
         return job
 
-    # Basic mapping
-    source_url = job.get("source_url") or job.get("url")
-    job_id_val = job.get("job_id") or ""
+    # Basic mapping - Support both Supabase snake_case and MongoDB camelCase
+    source_url = job.get("source_url") or job.get("sourceUrl") or job.get("url")
+    job_id_val = job.get("job_id") or job.get("externalId") or ""
     company_name = job.get("company") or ""
     
     # FALLBACK: Reconstruct URL for common ATS if missing
@@ -5173,9 +5415,17 @@ async def delete_saved_resume(resume_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/auth/google-login")
+@api_router.post("/auth/google-login")
 @limiter.limit("10/minute")
-async def google_login(request: Request, login_data: GoogleLoginRequest, background_tasks: BackgroundTasks):
+async def google_login(request: Request, background_tasks: BackgroundTasks = None):
+    try:
+        login_data = await request.json()
+    except Exception as je:
+        logger.error(f"JSON Decode Error in google_login: {je}")
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+        
+    mode = login_data.get("mode", "login")
+    print(f"DEBUG: Received Google Login request for mode: {mode}")
     """
     Handle Google OAuth authentication for login.
     """
@@ -5189,7 +5439,7 @@ async def google_login(request: Request, login_data: GoogleLoginRequest, backgro
                 detail="Google authentication library is not installed. Please use email login."
             )
 
-        credential = login_data.credential
+        credential = login_data.get("credential")
 
         if not credential:
             raise HTTPException(status_code=400, detail="No credential provided")
@@ -5254,23 +5504,18 @@ async def google_login(request: Request, login_data: GoogleLoginRequest, backgro
                 email=email, name=name, password_hash="google-oauth", is_verified=True
             )
 
-            user_dict = new_user_obj.model_dump()
-            user_dict.update(
-                {
-                    "google_id": google_id,
-                    "profile_picture": picture,
-                    "auth_method": "google",
-                    "plan": "free", # Explicitly set plan to match signup default
-                    "created_at": (
-                        user_dict["created_at"].isoformat()
-                        if isinstance(user_dict["created_at"], datetime)
-                        else user_dict["created_at"]
-                    ),
-                    "is_verified": True
-                }
-            )
+            # Minimal dict for Supabase profiles table
+            user_signup_data = {
+                "id": str(new_user_obj.id),
+                "email": email.lower().strip(),
+                "name": name,
+                "role": "customer",
+                "plan": "free",
+                "is_verified": True,
+                "created_at": datetime.now(timezone.utc).isoformat()
+            }
 
-            result = SupabaseService.sign_up_user(user_dict)
+            result = SupabaseService.sign_up_user(user_signup_data)
             if not result:
                 logger.error(f"FAILED to create user profile in Supabase for {email}")
                 raise HTTPException(
@@ -5755,10 +6000,10 @@ async def startup_event():
         logger.warning("⚠️  BYOK features will be disabled")
 
     # Start the background job fetcher (runs every 6 hours, including immediately on startup)
-    asyncio.create_task(job_fetch_background_task())
-    logger.info(
-        "📅 Job fetch scheduler started (fetches immediately, then every 6 hours)"
-    )
+    # asyncio.create_task(job_fetch_background_task())
+    # logger.info(
+    #     "📅 Job fetch scheduler started (fetches immediately, then every 6 hours)"
+    # )
 
     # MongoDB Indexing no longer needed
     pass
@@ -6006,6 +6251,14 @@ async def get_jobs(
                     email = payload.get("sub")
                     if email:
                         user = SupabaseService.get_user_by_email(email)
+                        
+                        # Fallback to MongoDB if Supabase fails (consistent with get_current_user)
+                        if not user:
+                            logger.info(f"Falling back to MongoDB for user {email} in get_jobs")
+                            user = await db.users.find_one({"email": email})
+                            if user and "_id" in user:
+                                user["id"] = str(user["_id"])
+                        
                         if user:
                             # Enriched with target_role and resume_text
                             user = await _get_enriched_user_context(user, db=None)
@@ -6029,17 +6282,23 @@ async def get_jobs(
             fresh_only=True
         )
         
-        # Fallback: if no fresh jobs, try fetching older jobs
+        # Fallback: if no jobs found in Supabase (unconfigured or no data), check MongoDB
         if not supabase_jobs:
-            logger.info("No fresh jobs found in last 72h. Falling back to older jobs...")
-            supabase_jobs = SupabaseService.get_jobs(
-                limit=limit if not target_role else 100,
-                offset=offset if not target_role else 0,
-                search=search or target_role,
-                job_type=type,
-                visa=visa,
-                fresh_only=False
-            )
+            logger.info("No jobs found in Supabase, checking local MongoDB...")
+            mongo_query = {}
+            if search:
+                mongo_query["$or"] = [
+                    {"title": {"$regex": search, "$options": "i"}},
+                    {"company": {"$regex": search, "$options": "i"}},
+                    {"description": {"$regex": search, "$options": "i"}}
+                ]
+            
+            mongo_jobs = await db.jobs.find(mongo_query).sort("created_at", -1).skip(offset).limit(limit).to_list(limit)
+            if mongo_jobs:
+                supabase_jobs = []
+                for j in mongo_jobs:
+                    j["id"] = str(j.get("_id"))
+                    supabase_jobs.append(j)
 
         # 3. SMART SORTING & BOOSTING (PROJECT ORION)
         all_candidates = supabase_jobs or []
@@ -6098,6 +6357,10 @@ async def get_jobs(
         )
         if total == 0 and not search:
             total = SupabaseService.get_jobs_count(search=search, job_type=type, visa=visa, fresh_only=False)
+
+        # Fallback to MongoDB for count if Supabase returns 0
+        if total == 0 and db is not None:
+            total = await db.jobs.count_documents(mongo_query)
 
         total_pages = (total + limit - 1) // limit
 

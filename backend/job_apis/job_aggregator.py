@@ -316,7 +316,7 @@ class JobAggregator:
                 job['job_id'] = ext_id
                 
                 # Check for existing job to perform smart update
-                existing = SupabaseService.get_job_by_external_id(ext_id)
+                existing = SupabaseService.get_job_by_any_id(ext_id)
                 
                 if existing:
                     # SMART UPDATE LOGIC

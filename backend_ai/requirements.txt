@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+sentence-transformers
+scikit-learn
+numpy
+pydantic
+motor
+PyJWT
+python-dotenv

@@ -1150,7 +1150,9 @@ class SupabaseService:
         try:
             # Explicitly log user data for debugging
             logger.info(f"Supabase sign_up_user attempt for: {user_data.get('email')}")
+            print(f"DEBUG: Supabase sign_up_user attempt for: {user_data.get('email')}")
             response = client.table("profiles").insert(user_data).execute()
+            print(f"DEBUG: Supabase response: {response}")
             return response.data[0] if response.data else None
         except Exception as e:
             logger.error(f"Error creating user in Supabase: {repr(e)}")

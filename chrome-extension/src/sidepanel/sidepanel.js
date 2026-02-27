@@ -1,6 +1,6 @@
 // Side Panel Logic for jobNinjas (Jobright-style Flow)
 
-const API_BASE_URL = 'https://nova-ninjas-production.up.railway.app';
+const API_BASE_URL = 'http://localhost:8000';
 
 // State Management
 let currentUser = null;
@@ -28,7 +28,8 @@ const elements = {
     progressFill: document.getElementById('progress-fill'),
     checklist: document.getElementById('autofill-checklist'),
     resumeName: document.getElementById('resume-name'),
-    creditsCount: document.getElementById('credits-count')
+    creditsCount: document.getElementById('credits-count'),
+    btnSpecialAutofill: document.getElementById('btn-special-autofill')
 };
 
 // 1. App Initialization
@@ -44,6 +45,7 @@ function setupEventListeners() {
 
     // Actions
     elements.btnAutofill.addEventListener('click', startAutofill);
+    elements.btnSpecialAutofill.addEventListener('click', startSpecialAutofill);
     elements.btnSaveJob.addEventListener('click', handleSaveJob);
     elements.btnNextStep.addEventListener('click', handleNextStep);
 
@@ -168,6 +170,8 @@ function startAutofill() {
                 lastName: (currentUser.person?.fullName || currentUser.fullName || currentUser.name || '').split(' ').slice(1).join(' '),
                 email: currentUser.person?.email || currentUser.email || '',
                 phone: currentUser.person?.phone || currentUser.phone || '',
+                phoneDeviceType: currentUser.person?.phoneDeviceType || currentUser.phoneDeviceType || 'Mobile',
+                countryPhoneCode: currentUser.person?.countryPhoneCode || currentUser.countryPhoneCode || 'United States (+1)',
                 linkedin: currentUser.person?.linkedinUrl || currentUser.linkedin || '',
                 github: currentUser.person?.githubUrl || currentUser.githubUrl || '',
                 portfolio: currentUser.person?.portfolioUrl || currentUser.portfolioUrl || '',
@@ -207,6 +211,33 @@ function startAutofill() {
     });
 }
 
+function startSpecialAutofill() {
+    if (!currentUser) return;
+
+    elements.btnSpecialAutofill.innerText = 'Analyzing...';
+
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        if (!tabs[0]) return;
+
+        chrome.tabs.sendMessage(tabs[0].id, {
+            type: 'START_SPECIAL_AUTOFILL',
+            data: {
+                ...currentUser,
+                name: currentUser.person?.fullName || currentUser.name || currentUser.fullName || '',
+                firstName: (currentUser.person?.fullName || currentUser.fullName || currentUser.name || '').split(' ')[0],
+                lastName: (currentUser.person?.fullName || currentUser.fullName || currentUser.name || '').split(' ').slice(1).join(' '),
+                email: currentUser.person?.email || currentUser.email || '',
+                phone: currentUser.person?.phone || currentUser.phone || '',
+                country: currentUser.address?.country || currentUser.country || ''
+            }
+        });
+
+        setTimeout(() => {
+            elements.btnSpecialAutofill.innerText = 'Fix Cisco Fields';
+        }, 2000);
+    });
+}
+
 // 5. Progress Feedback (Called via messages from content.js)
 chrome.runtime.onMessage.addListener((message) => {
     if (message.type === 'AUTOFILL_TOTAL') {
@@ -214,9 +245,19 @@ chrome.runtime.onMessage.addListener((message) => {
         updateProgressUI(0);
     }
 
+    if (message.type === 'AUTOFILL_SCAN_COMPLETE') {
+        totalRequiredFields = message.total;
+        elements.checklist.innerHTML = '';
+        message.fields.forEach(f => {
+            addChecklistItem(f.label, false, f.id);
+        });
+        updateProgressUI(0);
+        return;
+    }
+
     if (message.type === 'FIELD_FILLED') {
-        filledFields.add(message.label);
-        addChecklistItem(message.label, true);
+        filledFields.add(message.id || message.label);
+        addChecklistItem(message.label, true, message.id);
 
         const percentage = Math.round((filledFields.size / totalRequiredFields) * 100);
         updateProgressUI(percentage);
@@ -224,17 +265,25 @@ chrome.runtime.onMessage.addListener((message) => {
 });
 
 function updateProgressUI(percentage) {
-    elements.completionPercentage.innerText = `${percentage}%`;
-    elements.progressFill.style.width = `${percentage}%`;
+    if (elements.completionPercentage) elements.completionPercentage.innerText = `${percentage}%`;
+    if (elements.progressFill) elements.progressFill.style.width = `${percentage}%`;
 }
 
-function addChecklistItem(label, isDone) {
-    // Check if item already exists
-    let li = Array.from(elements.checklist.children).find(el => el.getAttribute('data-id') === label);
+function addChecklistItem(label, isDone, id) {
+    // Check if item already exists by ID first, then fallback to label
+    let li = null;
+    if (id) {
+        li = Array.from(elements.checklist.children).find(el => el.getAttribute('data-id') === id);
+    }
+
+    if (!li) {
+        li = Array.from(elements.checklist.children).find(el => el.getAttribute('data-label') === label && !el.getAttribute('data-id'));
+    }
 
     if (!li) {
         li = document.createElement('li');
-        li.setAttribute('data-id', label);
+        if (id) li.setAttribute('data-id', id);
+        li.setAttribute('data-label', label);
         li.innerText = label;
         elements.checklist.appendChild(li);
     }

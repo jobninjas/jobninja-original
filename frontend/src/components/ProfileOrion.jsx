@@ -134,9 +134,49 @@ const ProfileOrion = ({
                             <Label>Pronouns</Label>
                             <Input value={profile.person.pronouns} placeholder="e.g. He/Him" onChange={(e) => handleProfileChange('person', 'pronouns', e.target.value)} />
                         </div>
-                        <div>
-                            <Label>Phone</Label>
-                            <Input value={profile.person.phone} onChange={(e) => handleProfileChange('person', 'phone', e.target.value)} />
+                        <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div>
+                                <Label>Country Phone Code</Label>
+                                <Select
+                                    value={profile.person.countryPhoneCode || 'United States (+1)'}
+                                    onValueChange={(v) => handleProfileChange('person', 'countryPhoneCode', v)}
+                                >
+                                    <SelectTrigger className="w-full">
+                                        <SelectValue placeholder="Select code" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="United States (+1)">United States (+1)</SelectItem>
+                                        <SelectItem value="United Kingdom (+44)">United Kingdom (+44)</SelectItem>
+                                        <SelectItem value="India (+91)">India (+91)</SelectItem>
+                                        <SelectItem value="Canada (+1)">Canada (+1)</SelectItem>
+                                        <SelectItem value="Australia (+61)">Australia (+61)</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div>
+                                <Label>Phone Number</Label>
+                                <Input
+                                    value={profile.person.phone}
+                                    placeholder="(555) 000-0000"
+                                    onChange={(e) => handleProfileChange('person', 'phone', e.target.value)}
+                                />
+                            </div>
+                            <div>
+                                <Label>Phone Device Type</Label>
+                                <Select
+                                    value={profile.person.phoneDeviceType || 'Mobile'}
+                                    onValueChange={(v) => handleProfileChange('person', 'phoneDeviceType', v)}
+                                >
+                                    <SelectTrigger className="w-full">
+                                        <SelectValue placeholder="Select type" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="Please Select">Please Select</SelectItem>
+                                        <SelectItem value="Mobile">Mobile</SelectItem>
+                                        <SelectItem value="Landline">Landline</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
                         </div>
                         <div>
                             <Label>Personal Website / Portfolio</Label>

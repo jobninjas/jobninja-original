@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <title>JobNinja AI</title>
+  <style>
+    body {
+      width: 320px;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      padding: 20px;
+      margin: 0;
+      background: #fdfdfd;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .logo {
+      width: 32px;
+      height: 32px;
+      background: #10b981;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-weight: bold;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 18px;
+      color: #111827;
+    }
+
+    .status-card {
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      padding: 15px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    }
+
+    .status-item {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 14px;
+    }
+
+    .status-item:last-child {
+      margin-bottom: 0;
+    }
+
+    .label {
+      color: #6b7280;
+    }
+
+    .value {
+      font-weight: 500;
+      color: #111827;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 12px;
+      border-radius: 8px;
+      border: none;
+      background: #111827;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn:hover {
+      background: #1f2937;
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .footer {
+      margin-top: 15px;
+      text-align: center;
+      font-size: 12px;
+      color: #9ca3af;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="header">
+    <div class="logo">JN</div>
+    <h2>JobNinja AI</h2>
+  </div>
+
+  <div class="status-card">
+    <div class="status-item">
+      <span class="label">Detection</span>
+      <span class="value" id="status-detection">Active</span>
+    </div>
+    <div class="status-item">
+      <span class="label">Auth Status</span>
+      <span class="value" id="status-auth">Checking...</span>
+    </div>
+  </div>
+
+  <button id="re-scan" class="btn">Re-scan Form</button>
+
+  <div class="footer">
+    Connected to JobNinja Dashboard
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+
+</html>

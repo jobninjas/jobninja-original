@@ -1,0 +1,62 @@
+{
+    "manifest_version": 3,
+    "name": "JobNinja AI - Form Autofill",
+    "version": "1.0.0",
+    "description": "Production-grade AI job application autofill.",
+    "permissions": [
+        "storage",
+        "activeTab",
+        "scripting"
+    ],
+    "host_permissions": [
+        "http://localhost:8000/*",
+        "http://localhost:3000/*",
+        "https://*/*"
+    ],
+    "action": {
+        "default_popup": "popup.html",
+        "default_icon": {
+            "16": "icons/icon16.png",
+            "48": "icons/icon48.png",
+            "128": "icons/icon128.png"
+        }
+    },
+    "background": {
+        "service_worker": "background.js"
+    },
+    "content_scripts": [
+        {
+            "matches": [
+                "https://*/*"
+            ],
+            "js": [
+                "atsHandlers/baseHandler.js",
+                "atsHandlers/workday.js",
+                "atsHandlers/greenhouse.js",
+                "atsHandlers/lever.js",
+                "content.js"
+            ],
+            "run_at": "document_idle"
+        },
+        {
+            "matches": [
+                "http://localhost:3000/*"
+            ],
+            "js": [
+                "dashboard-bridge.js"
+            ],
+            "run_at": "document_start"
+        }
+    ],
+    "web_accessible_resources": [
+        {
+            "resources": [
+                "popup-overlay.css",
+                "images/*"
+            ],
+            "matches": [
+                "https://*/*"
+            ]
+        }
+    ]
+}

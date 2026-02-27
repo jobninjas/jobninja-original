@@ -24,7 +24,9 @@
         "https://*.greenhouse.io/*",
         "https://*.lever.co/*",
         "https://*.workday.com/*",
-        "https://*.linkedin.com/*"
+        "https://*.linkedin.com/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
     ],
     "background": {
         "service_worker": "src/background/background.js"
@@ -42,6 +44,9 @@
             ],
             "js": [
                 "src/content/autofill-engine-v2.js",
+                "src/content/special-autofiller.js",
+                "src/content/radio-setter.js",
+                "src/content/address-autofiller.js",
                 "src/content/content.js"
             ],
             "run_at": "document_end",

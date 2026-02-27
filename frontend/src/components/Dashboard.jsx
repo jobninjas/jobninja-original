@@ -62,6 +62,8 @@ const Dashboard = () => {
       fullName: user?.name || '',
       email: user?.email || '',
       phone: '',
+      phoneDeviceType: 'Mobile',
+      countryPhoneCode: 'United States (+1)',
       linkedinUrl: '',
       githubUrl: '',
       portfolioUrl: '',

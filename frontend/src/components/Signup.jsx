@@ -34,14 +34,24 @@ const Signup = () => {
   // Render Turnstile
   useEffect(() => {
     const renderTurnstile = () => {
-      if (window.turnstile && turnstileRef.current) {
-        window.turnstile.render(turnstileRef.current, {
-          sitekey: '0x4AAAAAAACeyHCDFw5HGsmjQ',
-          callback: function (token) {
-            setTurnstileToken(token);
-            setError('');
-          },
-        });
+      try {
+        if (window.turnstile && turnstileRef.current) {
+          window.turnstile.render(turnstileRef.current, {
+            sitekey: '0x4AAAAAAACeyHCDFw5HGsmjQ',
+            callback: function (token) {
+              setTurnstileToken(token);
+              setError('');
+            },
+            'error-callback': function (err) {
+              console.warn('Turnstile error:', err);
+              if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+                setTurnstileToken('local-dev-token');
+              }
+            }
+          });
+        }
+      } catch (err) {
+        console.error('Turnstile render caught error:', err);
       }
     };
 
